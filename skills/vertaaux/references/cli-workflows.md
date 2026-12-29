@@ -22,11 +22,10 @@ vertaa scan <url> --wait
 ```bash
 # Create/update baseline from a completed audit job
 vertaa baseline <job-id>
-vertaa baseline --auto-update
 
 # Compare current audit against stored baseline
 vertaa diff
-vertaa diff --job-a <id> --job-b <id> --format json
+vertaa diff <job-id> --compare <other-job-id> --format json
 ```
 
 ### AI Intelligence Pipeline
@@ -53,7 +52,7 @@ vertaa fix-plan --json
 gh pr diff 123 | vertaa patch-review --job <audit-job-id>
 
 # Release notes from audit diff
-vertaa diff --job-a abc --job-b def --json | vertaa release-notes
+vertaa diff <after-id> --compare <before-id> --format json | vertaa release-notes
 
 # Before/after comparison narrative
 vertaa compare --before baseline.json --after current.json
@@ -66,13 +65,14 @@ vertaa doc --team "Frontend"
 
 ```bash
 # Generate fix for specific issue
-vertaa fix <job-id>
+vertaa fix <job-id> --issue <issue-id> --file-content "$(cat <source-file>)"
 
 # Generate fixes for all issues
-vertaa fix-all <job-id>
+vertaa fix-all <job-id> --file-content "$(cat <source-file>)"
 
 # Verify fix resolves the issue
-vertaa verify
+vertaa verify --url <url> --selector "<css>" --issue <issue-id> \
+  --search "<old code>" --replace "<new code>"
 ```
 
 ### Policy as Code
@@ -101,7 +101,8 @@ vertaa whoami               # Show auth status
 vertaa init                 # Create .vertaaux.yml
 vertaa init --ci github --yes  # Quick init with CI template
 vertaa status <job-id>      # Check job status
-vertaa upload <file>        # Upload results to cloud
+vertaa upload               # Upload the latest local artifacts
+vertaa upload <job-id>      # Send a job ID without collecting local artifacts
 vertaa download <id>        # Download results from cloud
 ```
 
@@ -159,7 +160,7 @@ vertaa audit https://example.com --format json > results.json
 vertaa comment --input results.json --format markdown
 
 # Diff -> Release Notes
-vertaa diff --job-a abc --job-b def --json | vertaa release-notes
+vertaa diff <after-id> --compare <before-id> --format json | vertaa release-notes
 
 # PR Diff -> Patch Review
 gh pr diff 123 | vertaa patch-review --job <audit-job-id>
@@ -176,10 +177,10 @@ gh pr diff 123 | vertaa patch-review --job <audit-job-id>
 
 ## Severity vs Accessibility Impact
 
-- General issue severity uses `error`, `warning`, `info`.
+- Finding severities are `critical`, `high`, `medium`, `low`, `info`. Older results can also use `error` and `warning`.
 - Accessibility findings may also include impact levels `critical`, `serious`, `moderate`, `minor`.
 - Use `--fail-on error` for severity-based CI gates.
-- Use accessibility-specific options such as `--fail-on-findings` and CI-level `fail-on-critical` settings for impact-based gating.
+- Use `vertaa a11y --fail-on-findings` for impact-based gating. The Action's `fail-on-critical` uses severity.
 
 ## CI Gating Flags
 
@@ -209,22 +210,9 @@ vertaa compare https://site-a.com https://site-b.com
 
 ## Advanced Audit Options
 
-### Multi-Route Auditing
+### Several Pages
 
-```bash
-# Audit multiple routes in one command
-vertaa audit https://example.com --routes /,/pricing,/docs,/login --wait
-
-# Control parallel concurrency (1-50, default 3)
-vertaa audit https://example.com --routes /,/pricing,/docs --concurrency 5
-```
-
-### Incremental Audits (CI Optimization)
-
-```bash
-# Only audit routes that changed since base branch
-vertaa audit https://example.com --incremental --base-branch main --wait
-```
+Run one audit per page. CLI 0.8.3 does not audit every route passed to `--routes`. See the loop in [Use Cases](use-cases.md).
 
 ### Monorepo Support
 
@@ -232,11 +220,8 @@ vertaa audit https://example.com --incremental --base-branch main --wait
 # Single workspace
 vertaa audit https://example.com --workspace my-app --wait
 
-# All workspaces in parallel
-vertaa audit https://example.com --allWorkspaces --parallel
-
 # Generate CI matrix config for monorepo
-vertaa audit --detectMatrix
+vertaa audit --detect-matrix
 ```
 
 ### Budget Mode
@@ -256,10 +241,10 @@ vertaa audit https://example.com --budget full
 
 ```bash
 # Capture screenshots, HAR files, DOM snapshots
-vertaa audit https://example.com --wait --screenshots --saveHar --domSnapshots
+vertaa audit https://example.com --wait --screenshots --save-har --dom-snapshots
 
 # Save execution trace
-vertaa audit https://example.com --wait --saveTrace
+vertaa audit https://example.com --wait --save-trace
 
 # Artifacts saved to .vertaaux/artifacts/
 ```

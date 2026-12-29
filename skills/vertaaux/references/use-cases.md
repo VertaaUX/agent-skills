@@ -42,8 +42,8 @@ Each recipe is a deterministic sequence with explicit triggers, exact commands, 
 **Steps:**
 
 ```bash
-# 1. Run deep a11y audit with the wcag-aa profile
-vertaa a11y <url> --mode deep --profile wcag-aa --format json > a11y.json
+# 1. Run the audit with the wcag-aa profile. Exit code 1 or 3 means findings, not an error
+vertaa audit <url> --profile wcag-aa --wait --format json > a11y.json
 
 # 2. Triage findings
 cat a11y.json | vertaa triage --verbose
@@ -55,7 +55,6 @@ cat a11y.json | vertaa fix-plan --json
 **Verification (objective, auto-close):**
 - Check: `accessibility` score in `a11y.json` is ≥ 85 (the profile's threshold)
 - Check: zero accessibility findings with `impact: "critical"` (a11y impact level, not the general `severity` field)
-- Check: `skipped` field shows only the categories the profile excludes (`usability`, `clarity`, `conversion`, `ia`)
 
 **If fixes are applied:**
 - Re-run step 1 with the same URL
@@ -87,13 +86,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: vertaaux/action@v1
+      - uses: vertaaux/audit-action@v1
         with:
           url: ${{ env.PREVIEW_URL }}
           api-key: ${{ secrets.VERTAAUX_API_KEY }}
-          profile: ci-gate
+          mode: standard
+          threshold: 80
           comment-on-pr: true
-          baseline-file: .vertaaux/baseline.json
 ```
 
 2. Set `VERTAAUX_API_KEY` as a repo secret.
@@ -106,7 +105,7 @@ jobs:
 
 **If exit code is unexpected:**
 - Read action logs
-- Check `.vertaaux.yml` for conflicting thresholds (CLI flag > config > profile)
+- Check `.vertaaux.yml` for conflicting thresholds (Action input > config file)
 - Re-run with `--verbose` for diagnosis
 
 **Handoff to user (subjective):**
@@ -128,7 +127,7 @@ jobs:
 vertaa audit <url> --profile conversion-focus --wait --format json > conv.json
 
 # 2. Filter to conversion findings
-cat conv.json | jq '.issues[] | select(.category == "conversion")'
+cat conv.json | jq '.data.issues[] | select(.category == "conversion")'
 
 # 3. AI explanation of issues
 cat conv.json | vertaa explain --verbose
@@ -139,8 +138,7 @@ cat conv.json | vertaa fix-plan --json
 
 **Verification (objective, auto-close):**
 - Check: `conversion` score in `conv.json` is present (not null — confirms Pro tier active)
-- Check: `conversion` score is ≥ 75 if no `severity: "error"` findings, otherwise note delta
-- Check: `skipped` field excludes `accessibility`, `keyboard`, `semantic`, `ia`
+- Check: `conversion` score is ≥ 75 if there are no `critical` or `high` findings, otherwise note delta
 
 **Handoff to user (subjective — these are NEVER auto-resolved):**
 - CTA wording suggestions (brand voice judgment)
@@ -162,8 +160,8 @@ cat conv.json | vertaa fix-plan --json
 # 1. Generate fix plan
 cat audit.json | vertaa fix-plan --json > plan.json
 
-# 2. Apply fixes
-vertaa fix-all <job-id>
+# 2. Generate fixes for a source file, review them and apply them
+vertaa fix-all <job-id> --file-content "$(cat <source-file>)"
 
 # 3. MANDATORY: re-run the same audit
 vertaa audit <same-url> --profile <same-profile-as-original> --format json > audit-after.json
@@ -174,7 +172,7 @@ vertaa compare --before audit.json --after audit-after.json
 
 **Verification (objective, auto-close — NEVER skip step 3):**
 - Check: `audit-after.json` has fewer total `issues[]` than original
-- Check: specific `id`s from `plan.json` are absent from `audit-after.json.issues`
+- Check: specific `id`s from `plan.json` are absent from `.data.issues` in `audit-after.json`
 - Check: overall score in `audit-after.json` ≥ original
 - If any `mechanical` fix did NOT close: investigate (likely the fix needs human review)
 
@@ -206,7 +204,6 @@ vertaa compare --before ours.json --after theirs.json
 **Verification (objective, auto-close):**
 - Check: both audits used the same profile (`quick-ux`)
 - Check: both audits completed with same `mode` (basic)
-- Check: `skipped` fields match between the two — if not, the comparison is invalid
 
 **Handoff to user (subjective — comparison interpretation is ALWAYS user judgment):**
 - Strategic implications of score deltas (depends on goals)
@@ -225,25 +222,24 @@ vertaa compare --before ours.json --after theirs.json
 **Steps:**
 
 ```bash
-# Use the built-in --routes flag (preferred over a bash loop)
-vertaa audit https://example.com \
-  --routes /,/pricing,/features,/signup,/docs \
-  --profile <profile> \
-  --wait \
-  --format json > multi.json
+# One audit per page. CLI 0.8.3 does not audit every route passed to --routes
+mkdir -p audits
+for route in / /pricing /features /signup /docs; do
+  name=$(echo "$route" | tr / _)
+  vertaa audit "https://example.com$route" --profile <profile> --wait \
+    --format json > "audits/$name.json" || true
+done
 
-# Group findings by route
-cat multi.json | jq '.routes[] | { route: .url, score: .scores.overall, issues: (.issues | length) }'
+# Score and number of findings per page
+jq '.data | { url, score: .scores.overall, issues: (.issues | length) }' audits/*.json
 ```
 
 **Verification (objective, auto-close):**
-- Check: `multi.json` contains `routes[]` array with all requested URLs
-- Check: each route has a `scores` object (not null)
-- Check: no route in `routes[]` has `status: "failed"`
+- Check: `audits/` has one JSON file per route, and none is empty
+- Check: each file has `.data.scores` (not null)
 
-**If any route failed:**
-- Check `failure_reason` in that route's metadata
-- Re-run JUST that route to isolate the issue
+**If a file is empty:**
+- Re-run that route without `|| true` to see the error
 
 **Handoff to user (subjective):**
 - Which routes need attention first (depends on traffic, business priority)
@@ -262,9 +258,9 @@ The sections below are extended prose reference for each workflow. Use them when
 **Goal:** Find and fix WCAG violations before they reach users.
 
 Severity note:
-- General issue severity uses `error`, `warning`, `info`.
+- Finding severities are `critical`, `high`, `medium`, `low`, `info`. Older results can also use `error` and `warning`.
 - Accessibility findings also carry impact levels `critical`, `serious`, `moderate`, `minor`.
-- In the examples below, "critical findings" means accessibility-impact `critical`, not a separate top-level severity enum.
+- In the examples below, "critical findings" means accessibility findings with impact `critical`, not severity `critical`.
 
 ### Quick scan (< 30s)
 
@@ -293,7 +289,7 @@ Each finding includes:
 - **wcagCriteria** — e.g., `1.4.3` (color contrast), `2.1.1` (keyboard accessible)
 - **fixability** — `mechanical` (automatable, like adding alt text), `contextual` (needs human judgment), `visual` (design decision)
 - **structured_fix** — machine-actionable operation: `add-attribute`, `set-attribute`, `remove-element`
-- **impact** — `critical`, `serious`, `moderate`, `minor` (a11y-specific; mapped to severity `error`/`warning`/`info` in audit results)
+- **impact** — `critical`, `serious`, `moderate`, `minor` (accessibility findings only)
 
 ### Fix workflow
 
@@ -302,11 +298,12 @@ Each finding includes:
 vertaa a11y https://example.com --mode deep --format json | vertaa fix-plan
 
 # Generate patches
-vertaa fix <job-id>
-vertaa fix-all <job-id>
+vertaa fix <job-id> --issue <issue-id> --file-content "$(cat <source-file>)"
+vertaa fix-all <job-id> --file-content "$(cat <source-file>)"
 
 # Verify fix works
-vertaa verify
+vertaa verify --url <url> --selector "<css>" --issue <issue-id> \
+  --search "<old code>" --replace "<new code>"
 ```
 
 ### Multi-engine dedup
@@ -410,7 +407,7 @@ vertaa audit https://competitor.com --mode standard --wait --format json > their
 vertaa compare --before ours.json --after theirs.json
 
 # Generate release notes style comparison
-vertaa diff --job-a $OUR_JOB --job-b $THEIR_JOB --json | vertaa release-notes
+vertaa diff "$THEIR_JOB" --compare "$OUR_JOB" --format json | vertaa release-notes
 ```
 
 ---
@@ -444,18 +441,19 @@ vertaa audit https://example.com --wait --threshold 80 --fail-on error
 ### Webhook-based monitoring
 
 ```typescript
-import { createVertaauxClient } from "@vertaaux/sdk";
+import { VertaaUX } from "@vertaaux/sdk";
 
-const client = createVertaauxClient({ apiKey: "vtx_..." });
+const client = new VertaaUX({ apiKey: process.env.VERTAAUX_API_KEY! });
 
-// Set up webhook for completed audits
-await client.createWebhook({
+// Register a webhook. Every webhook receives audit.completed, the only event sent;
+// there is no event filter and failed audits send no webhook.
+await client.webhooks.create({
   url: "https://your-app.com/webhook/vertaaux",
-  events: ["audit.completed"],
+  secret: process.env.WEBHOOK_SECRET!, // 16 to 128 characters, used to sign deliveries
 });
 
 // Trigger periodic audits via API
-await client.createAudit({
+await client.audits.create({
   url: "https://example.com",
   mode: "standard",
 });
@@ -469,7 +467,7 @@ await client.createAudit({
 
 ### GitHub Actions (recommended)
 
-`fail-on-critical` below refers to accessibility-impact `critical`, not the general issue severity field.
+`fail-on-critical` below fails on any finding with `critical` severity, in any category.
 
 ```yaml
 name: UX Quality Gate
@@ -478,27 +476,20 @@ on: [pull_request]
 jobs:
   ux-gate:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
     steps:
       - uses: actions/checkout@v4
 
-      - uses: vertaaux/action@v1
+      - uses: vertaaux/audit-action@v1
         with:
           url: ${{ env.PREVIEW_URL }}
           api-key: ${{ secrets.VERTAAUX_API_KEY }}
           mode: standard
           threshold: 80
           fail-on-critical: true
-          fail-on-regression: true
           comment-on-pr: true
-          baseline-file: .vertaaux/baseline.json
-
-      # Update baseline on main merges
-      - uses: vertaaux/action@v1
-        if: github.ref == 'refs/heads/main'
-        with:
-          url: https://example.com
-          api-key: ${{ secrets.VERTAAUX_API_KEY }}
-          update-baseline: true
 ```
 
 ### CLI-based gate
@@ -516,13 +507,14 @@ vertaa comment --input results.json --format markdown
 
 ### Per-category thresholds
 
+The Action accepts `overall`, `usability`, `accessibility` and `clarity`.
+
 ```yaml
 # .vertaaux.yml or action input
 thresholds:
   usability: 75
   accessibility: 85
   clarity: 70
-  conversion: 60
 ```
 
 ---
@@ -552,16 +544,17 @@ Output: Ordered remediation steps with dependencies.
 
 ```bash
 # Fix one issue at a time
-vertaa fix <job-id>
+vertaa fix <job-id> --issue <issue-id> --file-content "$(cat <source-file>)"
 
-# Or generate all fixes
-vertaa fix-all <job-id>
+# Or generate all fixes for one source file
+vertaa fix-all <job-id> --file-content "$(cat <source-file>)"
 ```
 
 ### Step 4: Verify
 
 ```bash
-vertaa verify
+vertaa verify --url <url> --selector "<css>" --issue <issue-id> \
+  --search "<old code>" --replace "<new code>"
 ```
 
 ### Step 5: Document
@@ -572,7 +565,7 @@ cat audit.json | vertaa doc --team "Frontend" --format markdown
 
 # Generate release notes from before/after
 vertaa compare --before baseline.json --after current.json
-vertaa diff --job-a $BEFORE --job-b $AFTER --json | vertaa release-notes
+vertaa diff "$AFTER" --compare "$BEFORE" --format json | vertaa release-notes
 ```
 
 ---
@@ -589,37 +582,41 @@ Add to Claude Desktop `claude_desktop_config.json`:
 {
   "mcpServers": {
     "vertaaux": {
-      "url": "https://vertaaux.ai/mcp",
-      "headers": { "X-API-Key": "vtx_..." }
+      "command": "npx",
+      "args": ["-y", "@vertaaux/mcp-server"],
+      "env": { "VERTAAUX_API_KEY": "vx_live_..." }
     }
   }
 }
 ```
 
-MCP tools available: `create_audit`, `get_audit`, `get_quota`.
+Common MCP tools include `audit_url`, `get_audit`, and `get_quota`. Read `https://vertaaux.ai/.well-known/mcp/server-card.json` for the complete current 37-tool list.
 
 MCP findings include AI-optimized fields: `structured_fix`, `fixability`, `recommended_fix`.
 
 ### Via SDK in agent code
 
 ```typescript
-import { createVertaauxClient } from "@vertaaux/sdk";
+import { VertaaUX } from "@vertaaux/sdk";
 
-const client = createVertaauxClient({ apiKey: process.env.VERTAAUX_API_KEY! });
+const client = new VertaaUX({ apiKey: process.env.VERTAAUX_API_KEY! });
 
 // Agent creates audit
-const { job_id } = await client.createAudit({ url: targetUrl, mode: "standard" });
+const audit = await client.audits.create({ url: targetUrl, mode: "standard" });
 
-// Poll until complete
-let result;
-do {
-  result = await client.getAudit(job_id);
-  if (result.status !== "completed") await new Promise(r => setTimeout(r, 5000));
-} while (result.status !== "completed");
+// GET returns a flat page of issues even when POST completed inline.
+if (audit.status === "failed") throw new Error(audit.error ?? "Audit failed");
+let result = await client.audits.retrieve(audit.job_id);
+while (result.status === "queued" || result.status === "running") {
+  await new Promise((r) => setTimeout(r, 5000));
+  result = await client.audits.retrieve(audit.job_id);
+}
+if (result.status === "failed") throw new Error(result.error ?? "Audit failed");
 
-// Agent processes results
-const errorIssues = result.issues.filter(i => i.severity === "error");
-const mechanicalFixes = result.issues.filter(i => i.fixability === "mechanical");
+// Select priority findings from this page, including legacy "error" results.
+const prioritySeverities = new Set(["critical", "high", "error"]);
+const priorityIssues = (result.issues ?? []).filter(i => prioritySeverities.has(i.severity));
+// SDK issues carry no fixability field; use the MCP get_findings tool for it.
 ```
 
 ### Via CLI with machine mode
@@ -664,22 +661,18 @@ const urls = [
   "https://example.com/signup",
 ];
 
-// Start all audits in parallel
-const jobs = await Promise.all(
-  urls.map(url => client.createAudit({ url, mode: "standard" }))
-);
+async function auditPage(url: string) {
+  const audit = await client.audits.create({ url, mode: "standard" });
+  let result = await client.audits.retrieve(audit.job_id);
+  while (result.status === "queued" || result.status === "running") {
+    await new Promise((r) => setTimeout(r, 3000));
+    result = await client.audits.retrieve(audit.job_id);
+  }
+  if (result.status === "failed") throw new Error(result.error ?? `Audit failed: ${url}`);
+  return result;
+}
 
-// Poll all until complete
-const results = await Promise.all(
-  jobs.map(async ({ job_id }) => {
-    let result;
-    do {
-      result = await client.getAudit(job_id);
-      if (result.status !== "completed") await new Promise(r => setTimeout(r, 3000));
-    } while (result.status !== "completed");
-    return result;
-  })
-);
+const results = await Promise.all(urls.map(auditPage));
 ```
 
 ---
@@ -706,6 +699,6 @@ cat a11y.json | vertaa doc --team "Accessibility" --format markdown > playbook.m
 Each finding maps to WCAG criteria:
 - `wcagCriteria`: e.g., `"1.4.3"` (Contrast), `"2.1.1"` (Keyboard), `"4.1.2"` (Name, Role, Value)
 - `ruleId`: engine-specific rule identifier
-- `impact`: `critical`/`serious`/`moderate`/`minor` (a11y-specific; mapped to severity `error`/`warning`/`info`)
+- `impact`: `critical`/`serious`/`moderate`/`minor` (accessibility findings only)
 - `fixability`: helps estimate remediation effort
 - `structured_fix`: provides machine-actionable fix operations

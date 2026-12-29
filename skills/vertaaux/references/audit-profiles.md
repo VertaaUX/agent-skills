@@ -30,7 +30,6 @@ WCAG 2.2 AA compliance audit — accessibility-focused deep scan.
 
 ```bash
 vertaa audit https://example.com --profile wcag-aa --wait
-vertaa a11y https://example.com --profile wcag-aa
 ```
 
 ### `conversion-focus`
@@ -175,7 +174,7 @@ Profiles are the right default for most users. Use policy files when you need br
 
 **What does NOT work yet:**
 - The cloud worker still runs all 7 auditors regardless of `profile.categories`. So `--profile wcag-aa` does NOT save audit time today — it filters/reweights post-run.
-- Findings from excluded categories are still in `result.issues[]`. Use `--category` to filter at output time as a workaround:
+- Findings from excluded categories are still in `.data.issues[]`. Use `--category` to filter at output time as a workaround:
 
 ```bash
 # Workaround: filter to only profile categories at the CLI
@@ -188,14 +187,11 @@ vertaa audit <url> --profile wcag-aa --category accessibility,keyboard,semantic 
 
 After running an audit with a profile, verify:
 
-1. The expected categories ran (check `skipped` in JSON output — categories not in the profile will be listed)
+1. The expected categories have a score
 2. The overall score uses the profile's weights (if weight overrides applied)
 3. The quality gate fails/passes according to the profile's thresholds
 
 ```bash
 # Verify categories ran
-vertaa audit https://example.com --profile wcag-aa --format json | jq '.scores'
-
-# Verify skipped categories (conversion, usability, clarity, ia should be absent)
-vertaa audit https://example.com --profile wcag-aa --format json | jq '.metadata.skipped'
+vertaa audit https://example.com --profile wcag-aa --format json | jq '.data.scores'
 ```

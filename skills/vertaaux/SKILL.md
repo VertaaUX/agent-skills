@@ -4,7 +4,7 @@ description: Run and operationalize VertaaUX UX, accessibility, and conversion a
 license: MIT
 metadata:
   author: vertaaux
-  version: "1.3.0"
+  version: "1.4.0"
 ---
 
 # VertaaUX
@@ -26,9 +26,9 @@ Use VertaaUX to audit live experiences, explain findings, and turn results into 
 | Goal | Surface | Command |
 |------|---------|---------|
 | Full audit | CLI | `vertaa audit <url> --profile quick-ux --wait` |
-| Accessibility scan | CLI | `vertaa a11y <url> --mode deep --profile wcag-aa` |
+| Accessibility scan | CLI | `vertaa a11y <url> --mode deep` |
 | PR or CI gate | GitHub Action / CI | See [CI/CD setup](references/cicd-setup.md) |
-| Programmatic workflow | JS or Python SDK | See [SDK & API](references/sdk-api.md) |
+| Programmatic workflow | JS SDK or REST API (Python: REST) | See [SDK & API](references/sdk-api.md) |
 | Agent integration | MCP Server | See [SDK & API](references/sdk-api.md#mcp-server) |
 
 ## Quick Example
@@ -89,9 +89,9 @@ Custom profiles can be defined in `.vertaaux.yml` under a `profiles:` key. See [
 Notes:
 
 - Free tier nulls `conversion`, `semantic`, and `keyboard`; Pro unlocks all categories.
-- Findings are ordered by severity: `error`, `warning`, `info`.
+- Finding severities are `critical`, `high`, `medium`, `low`, `info`. Older results can also use `error` and `warning`.
 - Accessibility impact levels are `critical`, `serious`, `moderate`, `minor`.
-- Severity and accessibility impact are different fields. Commands such as `--fail-on error` use severity, while `fail-on-critical` style CI options refer to accessibility impact.
+- Severity and accessibility impact are different fields. `--fail-on` and the Action's `fail-on-critical` use severity.
 - Fixability values are `mechanical`, `contextual`, and `visual`.
 
 ## AI Follow-up Commands
@@ -141,6 +141,6 @@ Load only the reference that matches the active task:
 - [Audit Profiles](references/audit-profiles.md) for built-in profile definitions, custom profile schema, decision tree, and current limitations
 - [CLI Workflows](references/cli-workflows.md) for command syntax, formats, piping, and advanced options
 - [CI/CD Setup](references/cicd-setup.md) for GitHub Actions, baselines, thresholds, and regression gates
-- [SDK & API](references/sdk-api.md) for JS/Python SDK usage, REST API calls, webhooks, and MCP setup
-- [Use Case Playbooks](references/use-cases.md) for task recipes (deterministic step sequences) and step-by-step workflows such as accessibility audits, monitoring, competitive analysis, and remediation
+- [SDK & API](references/sdk-api.md) for JS SDK usage, REST API calls (including from Python), webhooks, and MCP setup
 - [Skill Composition Contracts](references/skill-contracts.md) for the VertaaUX-team convention on inputs/outputs/composes handoffs between this skill and `a11y-review`, `create-analyzer`, and `architecture-review`
+- [Use Case Playbooks](references/use-cases.md) for task recipes (deterministic step sequences) and step-by-step workflows such as accessibility audits, monitoring, competitive analysis, and remediation
