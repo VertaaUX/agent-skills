@@ -6,10 +6,10 @@ Integrate VertaaUX into CI pipelines for automated quality gating.
 
 VertaaUX exposes two related but different dimensions:
 
-- `severity`: `error`, `warning`, `info`
-- accessibility `impact`: `critical`, `serious`, `moderate`, `minor`
+- `severity`, on every finding: `critical`, `high`, `medium`, `low`, `info`. Older results can also use `error` and `warning`
+- `impact`, on accessibility findings only: `critical`, `serious`, `moderate`, `minor`
 
-Use `--fail-on error` style flags for general issue severity. Use `fail-on-critical` and `critical-count` style CI settings only for accessibility-impact gating.
+`fail-on-critical` and `critical-count` in the Action count every finding with `critical` severity, in any category.
 
 ## GitHub Actions (Recommended)
 
@@ -60,7 +60,7 @@ jobs:
 | `timeout` | no | `120000` | Timeout in ms |
 | `threshold` | no | - | Overall score threshold |
 | `thresholds` | no | - | Per-category YAML: `usability: 70, accessibility: 80` |
-| `fail-on-critical` | no | `true` | Fail on accessibility findings with `critical` impact |
+| `fail-on-critical` | no | `true` | Fail on any finding with `critical` severity |
 | `fail-on-regression` | no | `false` | Fail on score regression |
 | `comment-on-pr` | no | `true` | Post PR comment |
 | `update-baseline` | no | `false` | Update baseline file |
@@ -76,7 +76,7 @@ jobs:
 | `clarity-score` | Clarity score |
 | `accessibility-score` | Accessibility score |
 | `issues-count` | Total issues found |
-| `critical-count` | Accessibility findings with `critical` impact |
+| `critical-count` | Findings with `critical` severity |
 | `report-url` | Full report URL |
 | `job-id` | Audit job ID |
 | `result-json` | Full JSON result |
@@ -106,6 +106,7 @@ pull request earlier in the same job.
       --format sarif > "$RUNNER_TEMP/results.sarif"
 
 - name: Upload SARIF to GitHub Security
+  if: always()
   uses: github/codeql-action/upload-sarif@v3
   with:
     sarif_file: ${{ runner.temp }}/results.sarif
@@ -124,7 +125,9 @@ pull request earlier in the same job.
     VERTAAUX_API_KEY: ${{ secrets.VERTAAUX_API_KEY }}
   run: |
     vertaa audit https://staging.example.com \
-      --wait --fail-on none --format json > current.json
+      --wait --fail-on none --max-new-errors 100000 \
+      --format json > current.json
+    # Fails on new issues. Needs a committed baseline, see the next step.
     vertaa diff --from-file current.json
 
 # On main merge: update baseline
@@ -238,7 +241,8 @@ exit "$EXIT_CODE"
   run: |
     work=$(mktemp -d) || exit 1
     cd "$work" || exit 1
-    npx --yes @vertaaux/cli@0.8.3 audit "$DEPLOY_URL" --wait --fail-on none --format json > results.json
+    npx --yes @vertaaux/cli@0.8.3 audit "$DEPLOY_URL" --wait --fail-on none --max-new-errors 100000 \
+      --format json > results.json
     npx --yes @vertaaux/cli@0.8.3 comment --input results.json --format markdown > comment.md
     gh pr comment ${{ github.event.pull_request.number }} --repo "$GITHUB_REPOSITORY" --body-file comment.md
 ```
@@ -247,8 +251,6 @@ exit "$EXIT_CODE"
 
 ```yaml
 # .vertaaux.yml — commit to repo root
-$schema: https://vertaaux.ai/schemas/config.json
-
 mode: standard
 threshold: 80
 failOn: error
@@ -276,7 +278,6 @@ Advanced quality gating with branch overrides and bypass labels:
 
 ```yaml
 # vertaa.policy.yml
-$schema: https://vertaaux.ai/schemas/policy.json
 version: "1"
 name: "Production Quality Gate"
 
