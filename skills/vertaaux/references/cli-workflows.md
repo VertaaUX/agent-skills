@@ -52,7 +52,7 @@ vertaa fix-plan --json
 gh pr diff 123 | vertaa patch-review --job <audit-job-id>
 
 # Release notes from audit diff
-vertaa release-notes --job-a <before-id> --job-b <after-id>
+vertaa diff <after-id> --compare <before-id> --format json | vertaa release-notes
 
 # Before/after comparison narrative
 vertaa compare --before baseline.json --after current.json
@@ -160,7 +160,7 @@ vertaa audit https://example.com --format json > results.json
 vertaa comment --input results.json --format markdown
 
 # Diff -> Release Notes
-vertaa release-notes --job-a <before-id> --job-b <after-id>
+vertaa diff <after-id> --compare <before-id> --format json | vertaa release-notes
 
 # PR Diff -> Patch Review
 gh pr diff 123 | vertaa patch-review --job <audit-job-id>
@@ -210,22 +210,9 @@ vertaa compare https://site-a.com https://site-b.com
 
 ## Advanced Audit Options
 
-### Multi-Route Auditing
+### Several Pages
 
-```bash
-# Audit multiple routes in one command
-vertaa audit https://example.com --routes /,/pricing,/docs,/login --wait
-
-# Control parallel concurrency (1-50, default 3)
-vertaa audit https://example.com --routes /,/pricing,/docs --concurrency 5
-```
-
-### Incremental Audits (CI Optimization)
-
-```bash
-# Only audit routes that changed since base branch
-vertaa audit https://example.com --incremental --base-branch main --wait
-```
+Run one audit per page. CLI 0.8.3 does not audit every route passed to `--routes`. See the loop in [Use Cases](use-cases.md).
 
 ### Monorepo Support
 

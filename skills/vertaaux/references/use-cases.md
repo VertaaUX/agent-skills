@@ -138,7 +138,7 @@ cat conv.json | vertaa fix-plan --json
 
 **Verification (objective, auto-close):**
 - Check: `conversion` score in `conv.json` is present (not null — confirms Pro tier active)
-- Check: `conversion` score is ≥ 75 if no `severity: "error"` findings, otherwise note delta
+- Check: `conversion` score is ≥ 75 if there are no `critical` or `high` findings, otherwise note delta
 
 **Handoff to user (subjective — these are NEVER auto-resolved):**
 - CTA wording suggestions (brand voice judgment)
@@ -222,7 +222,7 @@ vertaa compare --before ours.json --after theirs.json
 **Steps:**
 
 ```bash
-# CLI 0.8.3 audits only the first --routes entry, so loop over the routes
+# One audit per page. CLI 0.8.3 does not audit every route passed to --routes
 mkdir -p audits
 for route in / /pricing /features /signup /docs; do
   name=$(echo "$route" | tr / _)
@@ -407,7 +407,7 @@ vertaa audit https://competitor.com --mode standard --wait --format json > their
 vertaa compare --before ours.json --after theirs.json
 
 # Generate release notes style comparison
-vertaa release-notes --job-a "$OUR_JOB" --job-b "$THEIR_JOB"
+vertaa diff "$THEIR_JOB" --compare "$OUR_JOB" --format json | vertaa release-notes
 ```
 
 ---
@@ -565,7 +565,7 @@ cat audit.json | vertaa doc --team "Frontend" --format markdown
 
 # Generate release notes from before/after
 vertaa compare --before baseline.json --after current.json
-vertaa release-notes --job-a "$BEFORE" --job-b "$AFTER"
+vertaa diff "$AFTER" --compare "$BEFORE" --format json | vertaa release-notes
 ```
 
 ---

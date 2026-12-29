@@ -331,22 +331,6 @@ vertaa policy show
     vertaa audit --detect-matrix > matrix.json
 ```
 
-## Incremental CI (Only Changed Routes)
-
-```yaml
-# Needs the checkout, so use the global install
-- name: Install the CLI
-  run: npm install -g @vertaaux/cli@0.8.3
-
-- name: Incremental audit
-  env:
-    VERTAAUX_API_KEY: ${{ secrets.VERTAAUX_API_KEY }}
-  run: |
-    vertaa audit "$DEPLOY_URL" \
-      --incremental --base-branch main \
-      --wait --threshold 80
-```
-
 ## Multi-URL CI Audit
 
 ```yaml
