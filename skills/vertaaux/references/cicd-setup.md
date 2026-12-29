@@ -29,7 +29,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Run VertaaUX Audit
-        uses: vertaaux/action@v1
+        uses: vertaaux/audit-action@v1
         id: audit
         with:
           url: https://staging.example.com
@@ -56,7 +56,7 @@ jobs:
 | `api-key` | yes | - | VertaaUX API key |
 | `github-token` | no | `${{ github.token }}` | For PR comments |
 | `mode` | no | `basic` | `basic\|standard\|deep` |
-| `wait` | no | `true` | Wait for completion |
+| `wait` | no | `true` | Kept for compatibility. The Action always waits |
 | `timeout` | no | `120000` | Timeout in ms |
 | `threshold` | no | - | Overall score threshold |
 | `thresholds` | no | - | Per-category YAML: `usability: 70, accessibility: 80` |
@@ -85,35 +85,47 @@ jobs:
 
 ### Using CLI Directly in GitHub Actions
 
+Never run `npx` for the CLI inside a pull request checkout: it can run a file
+from the pull request with the API key. Either run a fixed version from an empty
+directory, or, when the command needs files from the repository, install it with
+`npm install -g @vertaaux/cli@0.8.3` and run `vertaa`. Do not run code from the
+pull request earlier in the same job.
+
 ```yaml
 - name: Run UX audit via CLI
   env:
     VERTAAUX_API_KEY: ${{ secrets.VERTAAUX_API_KEY }}
   run: |
-    npx @vertaaux/cli audit https://staging.example.com \
+    work=$(mktemp -d) || exit 1
+    cd "$work" || exit 1
+    npx --yes @vertaaux/cli@0.8.3 audit https://staging.example.com \
       --mode standard \
       --wait \
       --threshold 80 \
       --fail-on error \
-      --format sarif > results.sarif
+      --format sarif > "$RUNNER_TEMP/results.sarif"
 
 - name: Upload SARIF to GitHub Security
   uses: github/codeql-action/upload-sarif@v3
   with:
-    sarif_file: results.sarif
+    sarif_file: ${{ runner.temp }}/results.sarif
 ```
 
 ### Baseline Regression Detection
 
 ```yaml
+# Needs the checkout for .vertaaux/baseline.json
+- name: Install the CLI
+  run: npm install -g @vertaaux/cli@0.8.3
+
 # On PRs: compare against baseline
 - name: Check for regressions
   env:
     VERTAAUX_API_KEY: ${{ secrets.VERTAAUX_API_KEY }}
   run: |
-    npx @vertaaux/cli audit https://staging.example.com \
-      --wait --format json > current.json
-    npx @vertaaux/cli diff
+    vertaa audit https://staging.example.com \
+      --wait --fail-on none --format json > current.json
+    vertaa diff --from-file current.json
 
 # On main merge: update baseline
 - name: Update baseline
@@ -121,8 +133,8 @@ jobs:
   env:
     VERTAAUX_API_KEY: ${{ secrets.VERTAAUX_API_KEY }}
   run: |
-    JOB_ID=$(npx @vertaaux/cli audit https://example.com --wait --format json | jq -r '.data.job_id')
-    npx @vertaaux/cli baseline $JOB_ID
+    JOB_ID=$(vertaa audit https://example.com --wait --format json | jq -r '.data.job_id')
+    vertaa baseline "$JOB_ID"
     git add .vertaaux/baseline.json
     git commit -m "chore: update vertaaux baseline"
     git push
@@ -131,7 +143,7 @@ jobs:
 ### Per-Category Thresholds
 
 ```yaml
-- uses: vertaaux/action@v1
+- uses: vertaaux/audit-action@v1
   with:
     url: https://staging.example.com
     api-key: ${{ secrets.VERTAAUX_API_KEY }}
@@ -139,7 +151,6 @@ jobs:
       usability: 75
       accessibility: 85
       clarity: 70
-      conversion: 60
 ```
 
 ## GitLab CI
@@ -150,20 +161,24 @@ ux-audit:
   image: node:20
   stage: test
   script:
-    - npx @vertaaux/cli audit $CI_ENVIRONMENT_URL
+    - work=$(mktemp -d) || exit 1
+    - cd "$work" || exit 1
+    # Keep the result, write the comment, then fail the job
+    - status=0
+    - npx --yes @vertaaux/cli@0.8.3 audit "$CI_ENVIRONMENT_URL"
         --mode standard
         --wait
         --threshold 80
         --fail-on error
-        --format json > audit-results.json
-    - npx @vertaaux/cli comment --input audit-results.json --format markdown > comment.md
+        --format json > "$CI_PROJECT_DIR/audit-results.json" || status=$?
+    - npx --yes @vertaaux/cli@0.8.3 comment --input "$CI_PROJECT_DIR/audit-results.json" --format markdown > "$CI_PROJECT_DIR/comment.md"
+    - exit "$status"
   artifacts:
+    when: always
     paths:
       - audit-results.json
-    reports:
-      junit: audit-results-junit.xml
-  variables:
-    VERTAAUX_API_KEY: $VERTAAUX_API_KEY
+      - comment.md
+  # Set VERTAAUX_API_KEY in Settings > CI/CD > Variables
 ```
 
 ## Generic CI (Any Platform)
@@ -176,21 +191,23 @@ set -euo pipefail
 URL="${AUDIT_URL:-https://staging.example.com}"
 THRESHOLD="${AUDIT_THRESHOLD:-80}"
 
-# Run audit
-npx @vertaaux/cli audit "$URL" \
+# Run outside the checkout, so its files cannot replace the CLI
+work=$(mktemp -d) || exit 1
+cd "$work" || exit 1
+
+# Run audit. Exit code 0 = pass, 1 = issues, 3 = threshold breach
+EXIT_CODE=0
+npx --yes @vertaaux/cli@0.8.3 audit "$URL" \
   --mode standard \
   --wait \
   --threshold "$THRESHOLD" \
   --fail-on error \
-  --format json > results.json
-
-# Exit code 0 = pass, 1 = issues, 3 = threshold breach
-EXIT_CODE=$?
+  --format json > results.json || EXIT_CODE=$?
 
 # Generate human-readable summary
-npx @vertaaux/cli explain --file results.json
+npx --yes @vertaaux/cli@0.8.3 explain --file results.json
 
-exit $EXIT_CODE
+exit "$EXIT_CODE"
 ```
 
 ## Accessibility-Only CI Gate
@@ -201,11 +218,13 @@ exit $EXIT_CODE
   env:
     VERTAAUX_API_KEY: ${{ secrets.VERTAAUX_API_KEY }}
   run: |
-    npx @vertaaux/cli a11y https://staging.example.com \
+    work=$(mktemp -d) || exit 1
+    cd "$work" || exit 1
+    npx --yes @vertaaux/cli@0.8.3 a11y https://staging.example.com \
       --mode deep \
       --fail-on-score 80 \
       --fail-on-findings 3 \
-      --format md > a11y-report.md
+      --format md > "$RUNNER_TEMP/a11y-report.md"
 ```
 
 ## PR Comment Workflow
@@ -215,10 +234,13 @@ exit $EXIT_CODE
 - name: Audit and comment
   env:
     VERTAAUX_API_KEY: ${{ secrets.VERTAAUX_API_KEY }}
+    GH_TOKEN: ${{ github.token }}
   run: |
-    npx @vertaaux/cli audit $DEPLOY_URL --wait --format json > results.json
-    COMMENT=$(npx @vertaaux/cli comment --input results.json --format markdown)
-    gh pr comment ${{ github.event.pull_request.number }} --body "$COMMENT"
+    work=$(mktemp -d) || exit 1
+    cd "$work" || exit 1
+    npx --yes @vertaaux/cli@0.8.3 audit "$DEPLOY_URL" --wait --fail-on none --format json > results.json
+    npx --yes @vertaaux/cli@0.8.3 comment --input results.json --format markdown > comment.md
+    gh pr comment ${{ github.event.pull_request.number }} --repo "$GITHUB_REPOSITORY" --body-file comment.md
 ```
 
 ## Configuration File for CI
@@ -298,27 +320,28 @@ vertaa policy show
 ## Monorepo CI
 
 ```yaml
+# Needs the checkout, so use the global install
+- name: Install the CLI
+  run: npm install -g @vertaaux/cli@0.8.3
+
 - name: Detect workspaces
   run: |
     # Generate CI matrix from monorepo
-    npx @vertaaux/cli audit --detectMatrix > matrix.json
-
-- name: Audit all workspaces
-  env:
-    VERTAAUX_API_KEY: ${{ secrets.VERTAAUX_API_KEY }}
-  run: |
-    npx @vertaaux/cli audit $DEPLOY_URL \
-      --allWorkspaces --parallel --threshold 80
+    vertaa audit --detect-matrix > matrix.json
 ```
 
 ## Incremental CI (Only Changed Routes)
 
 ```yaml
+# Needs the checkout, so use the global install
+- name: Install the CLI
+  run: npm install -g @vertaaux/cli@0.8.3
+
 - name: Incremental audit
   env:
     VERTAAUX_API_KEY: ${{ secrets.VERTAAUX_API_KEY }}
   run: |
-    npx @vertaaux/cli audit $DEPLOY_URL \
+    vertaa audit "$DEPLOY_URL" \
       --incremental --base-branch main \
       --wait --threshold 80
 ```
@@ -335,10 +358,12 @@ vertaa policy show
       "https://staging.example.com/pricing"
       "https://staging.example.com/signup"
     )
+    work=$(mktemp -d) || exit 1
+    cd "$work" || exit 1
     FAILED=0
     for url in "${URLS[@]}"; do
       echo "Auditing $url..."
-      npx @vertaaux/cli audit "$url" --wait --threshold 80 --fail-on error || FAILED=1
+      npx --yes @vertaaux/cli@0.8.3 audit "$url" --wait --threshold 80 --fail-on error || FAILED=1
     done
     exit $FAILED
 ```

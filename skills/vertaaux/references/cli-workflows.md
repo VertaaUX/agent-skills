@@ -101,7 +101,8 @@ vertaa whoami               # Show auth status
 vertaa init                 # Create .vertaaux.yml
 vertaa init --ci github --yes  # Quick init with CI template
 vertaa status <job-id>      # Check job status
-vertaa upload <file>        # Upload results to cloud
+vertaa upload               # Upload the latest local artifacts
+vertaa upload <job-id>      # Send a job ID without collecting local artifacts
 vertaa download <id>        # Download results from cloud
 ```
 
@@ -232,11 +233,8 @@ vertaa audit https://example.com --incremental --base-branch main --wait
 # Single workspace
 vertaa audit https://example.com --workspace my-app --wait
 
-# All workspaces in parallel
-vertaa audit https://example.com --allWorkspaces --parallel
-
 # Generate CI matrix config for monorepo
-vertaa audit --detectMatrix
+vertaa audit --detect-matrix
 ```
 
 ### Budget Mode

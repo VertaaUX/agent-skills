@@ -4,7 +4,7 @@ description: Run and operationalize VertaaUX UX, accessibility, and conversion a
 license: MIT
 metadata:
   author: vertaaux
-  version: "1.3.0"
+  version: "1.4.0"
 ---
 
 # VertaaUX
@@ -28,7 +28,7 @@ Use VertaaUX to audit live experiences, explain findings, and turn results into 
 | Full audit | CLI | `vertaa audit <url> --profile quick-ux --wait` |
 | Accessibility scan | CLI | `vertaa a11y <url> --mode deep --profile wcag-aa` |
 | PR or CI gate | GitHub Action / CI | See [CI/CD setup](references/cicd-setup.md) |
-| Programmatic workflow | JS or Python SDK | See [SDK & API](references/sdk-api.md) |
+| Programmatic workflow | JS SDK or REST API (Python: REST) | See [SDK & API](references/sdk-api.md) |
 | Agent integration | MCP Server | See [SDK & API](references/sdk-api.md#mcp-server) |
 
 ## Quick Example
@@ -141,6 +141,6 @@ Load only the reference that matches the active task:
 - [Audit Profiles](references/audit-profiles.md) for built-in profile definitions, custom profile schema, decision tree, and current limitations
 - [CLI Workflows](references/cli-workflows.md) for command syntax, formats, piping, and advanced options
 - [CI/CD Setup](references/cicd-setup.md) for GitHub Actions, baselines, thresholds, and regression gates
-- [SDK & API](references/sdk-api.md) for JS/Python SDK usage, REST API calls, webhooks, and MCP setup
-- [Use Case Playbooks](references/use-cases.md) for task recipes (deterministic step sequences) and step-by-step workflows such as accessibility audits, monitoring, competitive analysis, and remediation
+- [SDK & API](references/sdk-api.md) for JS SDK usage, REST API calls (including from Python), webhooks, and MCP setup
 - [Skill Composition Contracts](references/skill-contracts.md) for the VertaaUX-team convention on inputs/outputs/composes handoffs between this skill and `a11y-review`, `create-analyzer`, and `architecture-review`
+- [Use Case Playbooks](references/use-cases.md) for task recipes (deterministic step sequences) and step-by-step workflows such as accessibility audits, monitoring, competitive analysis, and remediation

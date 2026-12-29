@@ -87,7 +87,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: vertaaux/action@v1
+      - uses: vertaaux/audit-action@v1
         with:
           url: ${{ env.PREVIEW_URL }}
           api-key: ${{ secrets.VERTAAUX_API_KEY }}
@@ -444,18 +444,19 @@ vertaa audit https://example.com --wait --threshold 80 --fail-on error
 ### Webhook-based monitoring
 
 ```typescript
-import { createVertaauxClient } from "@vertaaux/sdk";
+import { VertaaUX } from "@vertaaux/sdk";
 
-const client = createVertaauxClient({ apiKey: "vtx_..." });
+const client = new VertaaUX({ apiKey: process.env.VERTAAUX_API_KEY! });
 
-// Set up webhook for completed audits
-await client.createWebhook({
+// Register a webhook. Every webhook receives audit.completed, the only event sent;
+// there is no event filter and failed audits send no webhook.
+await client.webhooks.create({
   url: "https://your-app.com/webhook/vertaaux",
-  events: ["audit.completed"],
+  secret: process.env.WEBHOOK_SECRET!, // 16 to 128 characters, used to sign deliveries
 });
 
 // Trigger periodic audits via API
-await client.createAudit({
+await client.audits.create({
   url: "https://example.com",
   mode: "standard",
 });
@@ -481,7 +482,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: vertaaux/action@v1
+      - uses: vertaaux/audit-action@v1
         with:
           url: ${{ env.PREVIEW_URL }}
           api-key: ${{ secrets.VERTAAUX_API_KEY }}
@@ -493,7 +494,7 @@ jobs:
           baseline-file: .vertaaux/baseline.json
 
       # Update baseline on main merges
-      - uses: vertaaux/action@v1
+      - uses: vertaaux/audit-action@v1
         if: github.ref == 'refs/heads/main'
         with:
           url: https://example.com
@@ -589,37 +590,41 @@ Add to Claude Desktop `claude_desktop_config.json`:
 {
   "mcpServers": {
     "vertaaux": {
-      "url": "https://vertaaux.ai/mcp",
-      "headers": { "X-API-Key": "vtx_..." }
+      "command": "npx",
+      "args": ["-y", "@vertaaux/mcp-server"],
+      "env": { "VERTAAUX_API_KEY": "vx_live_..." }
     }
   }
 }
 ```
 
-MCP tools available: `create_audit`, `get_audit`, `get_quota`.
+Common MCP tools include `audit_url`, `get_audit`, and `get_quota`. Read `https://vertaaux.ai/.well-known/mcp/server-card.json` for the complete current 37-tool list.
 
 MCP findings include AI-optimized fields: `structured_fix`, `fixability`, `recommended_fix`.
 
 ### Via SDK in agent code
 
 ```typescript
-import { createVertaauxClient } from "@vertaaux/sdk";
+import { VertaaUX } from "@vertaaux/sdk";
 
-const client = createVertaauxClient({ apiKey: process.env.VERTAAUX_API_KEY! });
+const client = new VertaaUX({ apiKey: process.env.VERTAAUX_API_KEY! });
 
 // Agent creates audit
-const { job_id } = await client.createAudit({ url: targetUrl, mode: "standard" });
+const audit = await client.audits.create({ url: targetUrl, mode: "standard" });
 
-// Poll until complete
-let result;
-do {
-  result = await client.getAudit(job_id);
-  if (result.status !== "completed") await new Promise(r => setTimeout(r, 5000));
-} while (result.status !== "completed");
+// GET returns a flat page of issues even when POST completed inline.
+if (audit.status === "failed") throw new Error(audit.error ?? "Audit failed");
+let result = await client.audits.retrieve(audit.job_id);
+while (result.status === "queued" || result.status === "running") {
+  await new Promise((r) => setTimeout(r, 5000));
+  result = await client.audits.retrieve(audit.job_id);
+}
+if (result.status === "failed") throw new Error(result.error ?? "Audit failed");
 
-// Agent processes results
-const errorIssues = result.issues.filter(i => i.severity === "error");
-const mechanicalFixes = result.issues.filter(i => i.fixability === "mechanical");
+// Select priority findings from this page, including legacy "error" results.
+const prioritySeverities = new Set(["critical", "high", "error"]);
+const priorityIssues = (result.issues ?? []).filter(i => prioritySeverities.has(i.severity));
+// SDK issues carry no fixability field; use the MCP get_findings tool for it.
 ```
 
 ### Via CLI with machine mode
